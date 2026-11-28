@@ -17,9 +17,9 @@ public:
   bool Persist(JobOptions *jo);
   bool Forget(JobOptions *jo);
   QList<JobOptions *> &getTasks() { return tasks; }
-  // Conservative UI-only hint: true if a task file is present OR its
-  // location is unavailable. Does not assert deserialization success.
-  static bool MayHaveExistingTaskFile();
+  // On an existing unreadable task file, saving/deleting must remain disabled
+  // until recovery. No automatic replacement of the source file.
+  bool isRecoveryReadOnly() const { return recoveryReadOnly; }
 
 signals:
   void tasksListUpdated();
@@ -29,8 +29,8 @@ private:
   static const QString persistenceFileName;
   static bool RestoreFromUserData(ListOfJobOptions &dataIn);
   static QString GetPersistenceFilePath();
-  static QFile *GetPersistenceFile(QIODevice::OpenModeFlag mode);
 
   QList<JobOptions *> tasks;
+  bool recoveryReadOnly = false; // blocks all disk mutations after load errors
   bool PersistToUserData();
 };
