@@ -150,15 +150,19 @@ QDataStream &operator<<(QDataStream &stream, JobOptions &jo) {
 
 QDataStream &operator>>(QDataStream &stream, JobOptions &jo) {
   QString actualName;
-  qint32 actualVersion;
+  qint32 actualVersion = 0;
 
   stream >> actualName;
+  if (stream.status() != QDataStream::Ok)
+    return stream;
   if (QString::compare(actualName, jo.myName()) != 0)
     throw SerializationException("incorrect class");
 
   stream >> actualVersion;
+  if (stream.status() != QDataStream::Ok)
+    return stream;
   if (actualVersion < 1 || actualVersion > JobOptions::classVersion)
-    throw SerializationException("stored version is newer");
+    throw SerializationException("unsupported stored version");
 
   stream >> jo.description >> jo.jobType >> jo.operation >>
       /* jo.dryRun >> */ jo.sync >> jo.syncTiming >> jo.skipNewer >>
