@@ -867,14 +867,13 @@ void MainWindow::listTasks() {
   const bool empty = ui.tasksListWidget->count() == 0;
   if (mTasksEmpty) {
     if (empty) {
-      if (ListOfJobOptions::MayHaveExistingTaskFile()) {
+      if (ljo->isRecoveryReadOnly()) {
         mTasksEmpty->setText(tr(
             "<b>No saved tasks are displayed.</b><br><br>"
-            "A task file already exists, or its folder cannot be accessed. "
-            "This development version cannot confirm that the file was "
-            "read successfully.<br><br>"
-            "If you expected tasks here, do not save new tasks until "
-            "the existing file has been checked."));
+            "The existing task file could not be safely read. "
+            "Saving and deleting saved tasks are blocked for this session."
+            "<br><br>Keep the original file and check a trusted backup "
+            "before attempting recovery."));
       } else {
         mTasksEmpty->setText(tr(
             "<b>No saved tasks yet.</b><br><br>"

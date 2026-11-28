@@ -1,6 +1,7 @@
 #include "task_storage.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -8,6 +9,52 @@ class TestTaskStorage : public QObject {
   Q_OBJECT
 
 private slots:
+  void missingFileIsNotAnError() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QByteArray contents("stale");
+    QCOMPARE(TaskStorage::readTaskBytes(temp.filePath("tasks.bin"), &contents),
+             TaskStorage::ReadResult::Absent);
+    QVERIFY(contents.isEmpty());
+  }
+
+  void existingEmptyFileIsLoaded() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString path = temp.filePath("tasks.bin");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    QByteArray contents("stale");
+    QCOMPARE(TaskStorage::readTaskBytes(path, &contents),
+             TaskStorage::ReadResult::Loaded);
+    QVERIFY(contents.isEmpty());
+  }
+
+  void directoryCannotBeReadAsTaskFile() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QByteArray contents("stale");
+    QCOMPARE(TaskStorage::readTaskBytes(temp.path(), &contents),
+             TaskStorage::ReadResult::Unreadable);
+    QVERIFY(contents.isEmpty());
+  }
+
+  void oversizedTaskFileIsNotLoadedOrChanged() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString path = temp.filePath("tasks.bin");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QVERIFY(file.resize(64LL * 1024 * 1024 + 1));
+    file.close();
+    QByteArray contents;
+    QCOMPARE(TaskStorage::readTaskBytes(path, &contents),
+             TaskStorage::ReadResult::Unreadable);
+    QVERIFY(contents.isEmpty());
+    QCOMPARE(QFileInfo(path).size(), qint64(64LL * 1024 * 1024 + 1));
+  }
+
   void savesExistingDataStreamFormat() {
     QTemporaryDir temp;
     QVERIFY(temp.isValid());

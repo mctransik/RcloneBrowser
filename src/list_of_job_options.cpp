@@ -1,8 +1,11 @@
 #include "list_of_job_options.h"
 #include "task_storage.h"
+#include "task_restore.h"
+#include "task_protection.h"
 #include "task_list_transaction.h"
 #include <QDataStream>
-#include <QFileInfo>
+#include <QMessageBox>
+#include <QTimer>
 #include <qdir.h>
 #include <qlogging.h>
 #include <qstandardpaths.h>
@@ -23,18 +26,23 @@ ListOfJobOptions::ListOfJobOptions() {}
 ListOfJobOptions *ListOfJobOptions::getInstance() {
   if (SavedJobOptions == nullptr) {
     SavedJobOptions = new ListOfJobOptions();
-    RestoreFromUserData(*SavedJobOptions);
+    if (!RestoreFromUserData(*SavedJobOptions)) {
+      // Never silently replace an existing task file after a failed load.
+      QTimer::singleShot(0, SavedJobOptions, [] {
+        QMessageBox::warning(
+            nullptr, QObject::tr("Saved tasks locked"),
+            QObject::tr("Saved tasks could not be safely loaded. The original "
+                        "task file was not changed. Saving and deleting tasks "
+                        "are disabled for this session. Restore a trusted "
+                        "backup or investigate the existing tasks.bin."));
+      });
+    }
   }
   return SavedJobOptions;
 }
 
-bool ListOfJobOptions::MayHaveExistingTaskFile() {
-  const QString path = GetPersistenceFilePath();
-  // Do not treat an inaccessible task-data location as a fresh account.
-  return path.isEmpty() || QFileInfo::exists(path);
-}
-
 bool ListOfJobOptions::Persist(JobOptions *jo) {
+  if (recoveryReadOnly) return false;
   // Success means the new/edited task was written to disk, NOT "is new".
   return TaskListTransaction::persist(tasks, jo, [this]() {
     return PersistToUserData();
@@ -42,6 +50,7 @@ bool ListOfJobOptions::Persist(JobOptions *jo) {
 }
 
 bool ListOfJobOptions::Forget(JobOptions *jo) {
+  if (recoveryReadOnly) return false;
   // Restore the item and its original position if the disk save fails.
   return TaskListTransaction::forget(tasks, jo, [this]() {
     return PersistToUserData();
@@ -83,47 +92,33 @@ QString ListOfJobOptions::GetPersistenceFilePath() {
   return outputDir.absoluteFilePath(persistenceFileName);
 }
 
-QFile *ListOfJobOptions::GetPersistenceFile(QIODevice::OpenModeFlag mode) {
-  const QString filePath = GetPersistenceFilePath();
-  if (filePath.isEmpty())
-    return nullptr;
-  QFile *file = new QFile(filePath);
-
-  if (!file->open(mode)) {
-    //    qDebug() << QString("Could not open ") << file->fileName();
-    delete file;
-    file = nullptr;
-  }
-  return file;
-}
-
 bool ListOfJobOptions::RestoreFromUserData(ListOfJobOptions &dataIn) {
-  QFile *file = GetPersistenceFile(QIODevice::ReadOnly);
-  if (file == nullptr)
+  const QString path = GetPersistenceFilePath();
+  QByteArray stored;
+  const TaskStorage::ReadResult result = TaskStorage::readTaskBytes(path, &stored);
+  if (result == TaskStorage::ReadResult::Absent)
+    return true; // A truly missing task file is an intentional empty list.
+  if (result != TaskStorage::ReadResult::Loaded ||
+      TaskProtection::inspectFormat(stored) !=
+          TaskProtection::Format::LegacyPlaintext) {
+    // Protected/unsupported files may not be downgraded to plaintext.
+    dataIn.recoveryReadOnly = true;
     return false;
-  QDataStream instream(file);
-  instream.setVersion(QDataStream::Qt_5_2);
-
-  while (!instream.atEnd()) {
-    try {
-      JobOptions *jo = new JobOptions();
-      instream >> *jo;
-      dataIn.tasks.append(jo);
-    } catch (SerializationException &ex) {
-      //      qDebug() << QString("failed to restore tasks: ") << ex.Message;
-      file->close();
-      delete file;
-      return false;
-    }
   }
 
-  file->close();
-  delete file;
-
+  if (!TaskRestore::decodeLegacyTransactional(
+          stored, dataIn.tasks,
+          [](QDataStream &stream, JobOptions &record) {
+            stream >> record;
+          })) {
+    dataIn.recoveryReadOnly = true;
+    return false;
+  }
   return true;
 }
 
 bool ListOfJobOptions::PersistToUserData() {
+  if (recoveryReadOnly) return false;
   const QString path = GetPersistenceFilePath();
   const bool saved = TaskStorage::saveAtomically(
       path, [this](QDataStream &outstream) {
@@ -162,7 +157,7 @@ QDataStream &operator>>(QDataStream &stream, JobOptions &jo) {
     throw SerializationException("incorrect class");
 
   stream >> actualVersion;
-  if (actualVersion > JobOptions::classVersion)
+  if (actualVersion < 1 || actualVersion > JobOptions::classVersion)
     throw SerializationException("stored version is newer");
 
   stream >> jo.description >> jo.jobType >> jo.operation >>
