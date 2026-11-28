@@ -1,6 +1,7 @@
 #include "list_of_job_options.h"
 #include "task_storage.h"
 #include "task_restore.h"
+#include "task_enum_codec.h"
 #include "task_protection.h"
 #include "task_list_transaction.h"
 #include <QDataStream>
@@ -187,21 +188,17 @@ QDataStream &operator>>(QDataStream &stream, JobOptions &jo) {
 }
 
 QDataStream &operator>>(QDataStream &in, JobOptions::Operation &e) {
-  in >> (quint32 &)e;
-  return in;
+  return TaskEnumCodec::read(in, e, JobOptions::Sync);
 }
 
 QDataStream &operator>>(QDataStream &in, JobOptions::SyncTiming &e) {
-  in >> (quint32 &)e;
-  return in;
+  return TaskEnumCodec::read(in, e, JobOptions::UnknownTiming);
 }
 
 QDataStream &operator>>(QDataStream &in, JobOptions::CompareOption &e) {
-  in >> (quint32 &)e;
-  return in;
+  return TaskEnumCodec::read(in, e, JobOptions::ChecksumIgnoreSize);
 }
 
 QDataStream &operator>>(QDataStream &in, JobOptions::JobType &e) {
-  in >> (quint32 &)e;
-  return in;
+  return TaskEnumCodec::read(in, e, JobOptions::Download);
 }
