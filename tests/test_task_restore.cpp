@@ -58,6 +58,18 @@ private slots:
     qDeleteAll(live);
   }
 
+  void truncatedRecordHeaderPreservesOriginalPointer() {
+    QList<SyntheticTask *> live{new SyntheticTask{QStringLiteral("Original")}};
+    SyntheticTask *unchanged = live.first();
+    QByteArray payload = makePayload({QStringLiteral("One")});
+    payload.truncate(3); // Not even a complete Qt_5_2 string header.
+    QVERIFY(!decode(payload, live));
+    QCOMPARE(live.size(), 1);
+    QVERIFY(live.first() == unchanged);
+    QCOMPARE(live.first()->name, QStringLiteral("Original"));
+    qDeleteAll(live);
+  }
+
   void decoderExceptionPreservesOriginalList() {
     QList<SyntheticTask *> live{new SyntheticTask{QStringLiteral("Original")}};
     SyntheticTask *unchanged = live.first();
